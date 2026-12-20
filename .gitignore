@@ -1,0 +1,19 @@
+# Compiled binaries (distribute via GitHub Releases instead)
+bin/
+*.exe
+*.exe~
+*.dll
+
+# Local runtime state & private keys
+config.json
+ca/
+*.key
+*.crt
+*.pem
+
+# Node / IDE / OS temp files
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PHP-Go Relay Studio</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Ambient Aurora Backdrop -->
+  <div class="aurora-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="grid-overlay"></div>
+    <div class="noise-overlay"></div>
+  </div>
+
+  <!-- Shared SVG Filters (Liquid Gooey + Gradients) -->
+  <svg class="svg-defs" aria-hidden="true" width="0" height="0">
+    <defs>
+      <filter id="liquid-goo">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur" />
+        <feColorMatrix in="blur" mode="matrix"
+          values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 19 -8" result="goo" />
+        <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+      </filter>
+      <linearGradient id="trendStrokeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#38bdf8" />
+        <stop offset="50%" stop-color="#818cf8" />
+        <stop offset="100%" stop-color="#c084fc" />
+      </linearGradient>
+      <linearGradient id="trendFillGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="rgba(56, 189, 248, 0.34)" />
+        <stop offset="100%" stop-color="rgba(56, 189, 248, 0.0)" />
+      </linearGradient>
+      <linearGradient id="miniGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stop-color="#34d399" />
+        <stop offset="100%" stop-color="#38bdf8" />
+      </linearGradient>
+    </defs>
+  </svg>
+
+  <div class="window-frame">
+    <!-- Custom Frameless Glass Titlebar -->
+    <header class="titlebar" id="titlebar">
+      <div class="titlebar-brand">
+        <span class="titlebar-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 3L21 8L12 13L3 8L12 3Z" fill="rgba(224,242,254,0.92)" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>
+            <path d="M3 12.5L12 17.5L21 12.5" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M3 16.5L12 21.5L21 16.5" stroke="#a855f7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="titlebar-title">PHP-Go Relay Studio</span>
+      </div>
+      <div class="titlebar-controls">
+        <button class="win-btn" id="winMinBtn" title="最小化" aria-label="最小化">
+          <svg viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
+        <button class="win-btn" id="winMaxBtn" title="最大化 / 还原" aria-label="最大化">
+          <svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+        </button>
+        <button class="win-btn win-close" id="winCloseBtn" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 12 12"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="app-shell" id="appShell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar glass-panel">
+      <div class="brand">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L2 7l10 5 10-5-10-5z" />
+            <path d="M2 17l10 5 10-5" />
+            <path d="M2 12l10 5 10-5" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">PHP-Go Relay</div>
+          <div class="brand-sub">Glass Gateway Studio</div>
+        </div>
+      </div>
+
+      <!-- Nav with Liquid Glass Sliding Droplet Pill -->
+      <nav class="nav" id="sidebarNav">
+        <div class="liquid-pill-track" aria-hidden="true">
+          <div class="liquid-pill-trail" id="navLiquidTrail"></div>
+          <div class="liquid-pill-head" id="navLiquidPill"></div>
+        </div>
+        <button class="nav-btn active" data-tab="dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/></svg>
+          <span>总览与网关</span>
+        </button>
+        <button class="nav-btn" data-tab="nodes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M12 8v3m0 0l-5.5 5.5M12 11l5.5 5.5"/></svg>
+          <span>节点配置</span>
+        </button>
+        <button class="nav-btn" data-tab="rules">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>
+          <span>分流规则</span>
+        </button>
+        <button class="nav-btn" data-tab="tester">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+          <span>请求测试</span>
+        </button>
+        <button class="nav-btn" data-tab="logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>
+          <span>实时日志</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="section-label">当前节点</div>
+        <div class="active-node-card glass-subtle spotlight-card" data-tilt-max="3.2">
+          <div class="active-node-name" id="sidebarNodeName">未选择</div>
+          <div class="active-node-url" id="sidebarNodeUrl">-</div>
+          <div class="badge-row">
+            <span class="badge enc" id="sidebarEncBadge">AES-256-GCM</span>
+            <span class="badge" id="sidebarStateBadge">已停止</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <label class="section-label" for="listenAddrInput">本地监听地址</label>
+        <div class="inline-control">
+          <input id="listenAddrInput" type="text" placeholder="127.0.0.1:18080" />
+          <button class="btn btn-sm" id="saveListenBtn">保存</button>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-primary btn-block glow-btn" id="toggleServerBtn">启动本地网关</button>
+        <div class="config-path" id="configPathHint" title="配置文件路径"></div>
+      </div>
+    </aside>
+
+    <!-- Main Scroll Area -->
+    <main class="main" id="mainArea">
+      <!-- ==================== DASHBOARD TAB ==================== -->
+      <section class="tab-panel active" id="tab-dashboard">
+        <header class="page-header">
+          <div>
+            <div class="eyebrow">
+              <span class="live-dot" id="headerLiveDot"></span>
+              <span id="headerEnvLabel">HMAC-SHA256 · AES-256-GCM</span>
+            </div>
+            <h1>总览与本地网关</h1>
+            <p class="subtitle">拖拽模块自由重排 · 点击指标卡 3D 翻转 · 点击「今日任务」空间展开</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-ghost" id="replayWakeBtn" title="重播数据唤醒动效">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              <span>数据唤醒</span>
+            </button>
+            <button class="btn btn-glass" id="aggregateBtn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>
+              <span id="aggregateBtnText">一键聚合</span>
+            </button>
+            <button class="btn btn-glass" id="dashPingBtn">探测节点</button>
+            <button class="btn btn-primary glow-btn" id="dashToggleBtn">启动网关</button>
+          </div>
+        </header>
+
+        <!-- Aggregation Deck Banner (shown when aggregated) -->
+        <div class="deck-hint" id="deckHint">
+          <span>3D 模块已聚合堆叠 — 点击卡片堆或再次点击「散开布局」恢复原位</span>
+        </div>
+
+        <!-- Draggable Bento Grid -->
+        <div class="bento-grid" id="bentoGrid">
+          <!-- KPI 1: Status (3D Flip) -->
+          <div class="bento-item flip-module spotlight-card wake-item" data-module-id="status" data-tilt-max="3.8">
+            <div class="drag-handle" title="拖拽移动模块">⋮⋮</div>
+            <div class="flip-inner">
+              <div class="flip-face flip-front">
+                <div class="kpi-top">
+                  <span class="kpi-label">网关状态</span>
+                  <span class="flip-cue" title="点击翻转">↻</span>
+                </div>
+                <div class="kpi-value status-text" id="statStatus">已停止</div>
+                <div class="kpi-meta" id="statAddr">127.0.0.1:18080</div>
+                <div class="mini-status-bar"><div class="mini-status-fill" id="miniStatusFill"></div></div>
+              </div>
+              <div class="flip-face flip-back">
+                <div class="kpi-top">
+                  <span class="kpi-label">运行态详情</span>
+                  <span class="flip-cue">↺</span>
+                </div>
+                <div class="back-kv"><span>协议模式</span><strong>HTTP 网关</strong></div>
+                <div class="back-kv"><span>载荷加密</span><strong id="backEncState">AES-256-GCM</strong></div>
+                <div class="back-kv"><span>防重放窗口</span><strong>±300s</strong></div>
+                <div class="back-kv"><span>CONNECT 隧道</span><strong>501 说明</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI 2: Total Requests (3D Flip) -->
+          <div class="bento-item flip-module spotlight-card wake-item" data-module-id="requests" data-tilt-max="3.8">
+            <div class="drag-handle" title="拖拽移动模块">⋮⋮</div>
+            <div class="flip-inner">
+              <div class="flip-face flip-front">
+                <div class="kpi-top">
+                  <span class="kpi-label">转发请求总数</span>
+                  <span class="flip-cue">↻</span>
+                </div>
+                <div class="kpi-value tabular" id="statTotal" data-count-target="0">0</div>
+                <div class="kpi-meta">失败：<span id="statFailed" class="tabular">0</span> · 成功率 <span id="statSuccessRate" class="tabular">100%</span></div>
+                <svg class="mini-spark" viewBox="0 0 120 28" preserveAspectRatio="none">
+                  <path class="wake-path" d="M2,22 C18,20 28,8 42,14 C56,20 68,5 84,10 C98,14 108,4 118,6" fill="none" stroke="url(#miniGrad)" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="flip-face flip-back">
+                <div class="kpi-top">
+                  <span class="kpi-label">状态分布</span>
+                  <span class="flip-cue">↺</span>
+                </div>
+                <svg class="back-bars" id="reqBarChart" viewBox="0 0 160 86">
+                  <rect class="bar-bg" x="14" y="14" width="24" height="54" rx="5"/>
+                  <rect class="bar-fg ok" id="bar2xx" x="14" y="28" width="24" height="40" rx="5"/>
+                  <text x="26" y="81">2xx</text>
+                  <rect class="bar-bg" x="50" y="14" width="24" height="54" rx="5"/>
+                  <rect class="bar-fg info" id="bar3xx" x="50" y="54" width="24" height="14" rx="5"/>
+                  <text x="62" y="81">3xx</text>
+                  <rect class="bar-bg" x="86" y="14" width="24" height="54" rx="5"/>
+                  <rect class="bar-fg warn" id="bar4xx" x="86" y="58" width="24" height="10" rx="5"/>
+                  <text x="98" y="81">4xx</text>
+                  <rect class="bar-bg" x="122" y="14" width="24" height="54" rx="5"/>
+                  <rect class="bar-fg err" id="bar5xx" x="122" y="62" width="24" height="6" rx="5"/>
+                  <text x="134" y="81">5xx</text>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI 3: Traffic (3D Flip) -->
+          <div class="bento-item flip-module spotlight-card wake-item" data-module-id="traffic" data-tilt-max="3.8">
+            <div class="drag-handle" title="拖拽移动模块">⋮⋮</div>
+            <div class="flip-inner">
+              <div class="flip-face flip-front">
+                <div class="kpi-top">
+                  <span class="kpi-label">实时流量速率</span>
+                  <span class="flip-cue">↻</span>
+                </div>
+                <div class="kpi-value tabular speed-main" id="statLiveDown">0 B/s</div>
+                <div class="kpi-meta tabular" id="statTrafficMeta">↑ 0 B/s · 累计 ↑ 0 B / ↓ 0 B</div>
+                <svg class="mini-spark" viewBox="0 0 120 28" preserveAspectRatio="none">
+                  <path class="wake-path" d="M2,24 C20,18 32,22 48,12 C64,2 78,18 96,9 C106,4 114,8 118,5" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <div class="flip-face flip-back">
+                <div class="kpi-top">
+                  <span class="kpi-label">流量与调度明细</span>
+                  <span class="flip-cue">↺</span>
+                </div>
+                <div class="back-kv"><span>累计上行</span><strong id="backBytesIn" class="tabular">0 B</strong></div>
+                <div class="back-kv"><span>累计下行</span><strong id="backBytesOut" class="tabular">0 B</strong></div>
+                <div class="back-kv"><span>请求速率</span><strong id="backReqRate" class="tabular">0 req/s</strong></div>
+                <div class="back-kv"><span>故障切换</span><strong id="backFailovers" class="tabular">0 次</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI 4: Latency (3D Flip) -->
+          <div class="bento-item flip-module spotlight-card wake-item" data-module-id="latency" data-tilt-max="3.8">
+            <div class="drag-handle" title="拖拽移动模块">⋮⋮</div>
+            <div class="flip-inner">
+              <div class="flip-face flip-front">
+                <div class="kpi-top">
+                  <span class="kpi-label">远端节点延迟</span>
+                  <span class="flip-cue">↻</span>
+                </div>
+                <div class="kpi-value tabular" id="statLatency">-</div>
+                <div class="kpi-meta" id="statPhpVer">点击探测获取</div>
+                <svg class="mini-spark" viewBox="0 0 120 28" preserveAspectRatio="none">
+                  <path class="wake-path" d="M2,16 L22,12 L42,19 L62,8 L82,14 L102,10 L118,7" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <div class="flip-face flip-back">
+                <div class="kpi-top">
+                  <span class="kpi-label">PHP 运行时</span>
+                  <span class="flip-cue">↺</span>
+                </div>
+                <div class="back-kv"><span>PHP 版本</span><strong id="backPhpVer">-</strong></div>
+                <div class="back-kv"><span>执行上限</span><strong id="backMaxExec">-</strong></div>
+                <div class="back-kv"><span>内存上限</span><strong id="backMemLimit">-</strong></div>
+                <div class="back-kv"><span>cURL / SSL</span><strong id="backExt">-</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hero Featured Card: Border Beam + Data Awakening Trend Chart + Click-Expand Button -->
+          <div class="bento-item span-2 row-2 featured-card border-beam-card spotlight-card wake-item" data-module-id="trend" data-tilt-max="2.4">
+            <div class="border-beam" aria-hidden="true"></div>
+            <div class="drag-handle" title="拖拽移动模块">⋮⋮</div>
+            <div class="card-content">
+              <div class="card-header">
+                <div>
+                  <div class="eyebrow small">FEATURED · LIVE TELEMETRY</div>
+                  <h2 id="heroChartTitle">实时流量与节点监控</h2>
+                </div>
+                <div class="header-right-tools">
+                  <div class="segmented" id="chartModeSeg">
+                    <div class="seg-thumb"></div>
+                    <button class="seg-btn active" data-chart="traffic">实时速率</button>
+                    <button class="seg-btn" data-chart="latency">节点延迟</button>
+                  </div>
+                  <span class="chip" id="pingStatusChip">尚未探测</span>
+                  <button class="btn btn-sm btn-glass expand-trigger" id="expandProtocolBtn">
+                    <span>协议详情</span>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Animated SVG Dual-Mode Chart (Real-time Speed / Latency) -->
+              <div class="chart-wrap">
+                <svg class="trend-chart" id="heroTrendChart" viewBox="0 0 560 156" preserveAspectRatio="none">
+                  <g class="chart-grid-lines">
+                    <line x1="0" y1="30" x2="560" y2="30"/>
+                    <line x1="0" y1="74" x2="560" y2="74"/>
+                    <line x1="0" y1="118" x2="560" y2="118"/>
+                  </g>
+                  <path id="trendAreaPath" class="trend-area" d="" fill="url(#trendFillGrad)"/>
+                  <path id="trendLinePath" class="trend-line wake-path" d="" fill="none" stroke="url(#trendStrokeGrad)" stroke-width="2.6" stroke-linecap="round"/>
+                  <path id="trendUpLinePath" class="trend-up-line" d="" fill="none" stroke="#c084fc" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 3"/>
+                  <g id="trendDots"></g>
+                </svg>
+                <div class="chart-caption">
+                  <span id="chartLegendText">青色下行 ↓ · 紫色虚线上行 ↑（每秒实时刷新）</span>
+                  <span class="tabular" id="chartAvgLabel">峰值 --</span>
+                </div>
+              </div>
+
+              <!-- Compact PHP Capability Grid -->
+              <div class="info-grid">
+                <div class="info-item"><span>PHP 版本</span><strong id="pingPhp">-</strong></div>
+                <div class="info-item"><span>cURL / OpenSSL</span><strong id="pingCurl">-</strong></div>
+                <div class="info-item"><span>最大执行时间</span><strong id="pingMaxExec">-</strong></div>
+                <div class="info-item"><span>内存上限</span><strong id="pingMem">-</strong></div>
+                <div class="info-item"><span>私网目标</span><strong id="pingPrivate">-</strong></div>
+                <div class="info-item"><span>域名白名单</span><strong id="pingAllowlist">-</strong></div>
+                <div class="info-item"><span>强制加密</span><strong id="pingReqEnc">-</strong></div>
+                <div class="info-item"><span>OpenSSL 状态</span><strong id="pingOpenSSL">-</strong></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Spatial Card Expansion: Today's Tasks -->
+          <div class="bento-item span-2 task-preview-card spotlight-card wake-item" data-module-id="tasks" id="tasksSourceCard" data-tilt-max="3.0">
+            <div class="drag-handle" title="拖拽移动模块">⋮⋮</div>
+            <div class="card-content">
+              <div class="card-header">
+                <div>
+                  <div class="eyebrow small">SPATIAL EXPANSION</div>
+                  <h2>今日任务面板</h2>
+                </div>
+                <span class="chip accent" id="taskCountChip">6 项 · 点击展开</span>
+              </div>
+              <div class="task-preview-strip" id="taskPreviewStrip"></div>
+              <div class="task-expand-cta">
+                <span>点击此卡片，从原位空间展开为 4 列完整任务面板</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- Local Gateway Examples Card -->
+          <div class="bento-item span-2 gateway-card spotlight-card wake-item" data-module-id="gateway" data-tilt-max="2.2">
+            <div class="drag-handle" title="拖拽移动模块">⋮⋮</div>
+            <div class="card-content">
+              <div class="card-header">
+                <div>
+                  <div class="eyebrow small">GATEWAY ENDPOINTS</div>
+                  <h2>本地网关调用示例</h2>
+                </div>
+                <button class="btn btn-sm btn-glass expand-trigger" id="expandLimitsBtn">
+                  <span>边界与合规</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                </button>
+              </div>
+              <div class="example-list">
+                <div class="example-row">
+                  <div>
+                    <div class="example-title">Query 模式（推荐 · HTTP &amp; HTTPS 通用）</div>
+                    <code id="exampleQuery">curl "http://127.0.0.1:18080/__relay/proxy?url=https://httpbin.org/get"</code>
+                  </div>
+                  <button class="btn btn-sm copy-btn" data-copy-target="exampleQuery">复制</button>
+                </div>
+                <div class="example-row">
+                  <div>
+                    <div class="example-title">前缀模式</div>
+                    <code id="examplePrefix">curl "http://127.0.0.1:18080/__relay/r/https/httpbin.org/get"</code>
+                  </div>
+                  <button class="btn btn-sm copy-btn" data-copy-target="examplePrefix">复制</button>
+                </div>
+                <div class="example-row">
+                  <div>
+                    <div class="example-title">Header 模式</div>
+                    <code id="exampleHeader">curl -H "X-Target-URL: https://httpbin.org/get" "http://127.0.0.1:18080/"</code>
+                  </div>
+                  <button class="btn btn-sm copy-btn" data-copy-target="exampleHeader">复制</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== NODES TAB ==================== -->
+      <section class="tab-panel" id="tab-nodes">
+        <header class="page-header">
+          <div>
+            <h1>节点配置管理</h1>
+            <p class="subtitle">管理多个单文件 relay.php 节点，支持单节点固定、多节点轮询与故障自动切换</p>
+          </div>
+          <div class="header-actions">
+            <div class="segmented" id="routingModeSeg">
+              <div class="seg-thumb"></div>
+              <button class="seg-btn active" data-routing="single">单节点</button>
+              <button class="seg-btn" data-routing="round_robin">轮询</button>
+              <button class="seg-btn" data-routing="failover">故障切换</button>
+            </div>
+            <button class="btn btn-primary glow-btn" id="newNodeBtn">新建节点</button>
+          </div>
+        </header>
+
+        <div class="routing-banner" id="routingBanner">
+          当前调度模式：<strong id="routingBannerTitle">单节点固定</strong> — <span id="routingBannerDesc">仅使用当前选中主节点转发请求。</span>
+        </div>
+
+        <div class="split-layout">
+          <div class="glass-card spotlight-card" data-tilt-max="1.5">
+            <div class="card-header"><h2>已保存节点</h2></div>
+            <div class="node-list" id="nodeList"></div>
+          </div>
+
+          <div class="glass-card spotlight-card border-beam-card" data-tilt-max="1.4">
+            <div class="border-beam subtle" aria-hidden="true"></div>
+            <div class="card-content">
+              <div class="card-header"><h2 id="nodeFormTitle">编辑节点</h2></div>
+              <form id="nodeForm" class="form-grid">
+                <input type="hidden" id="nodeId" />
+                <div class="form-group">
+                  <label for="nodeName">节点名称</label>
+                  <input id="nodeName" type="text" placeholder="例如：My PHP Gateway" required />
+                </div>
+                <div class="form-group">
+                  <label for="nodeEndpoint">relay.php 地址</label>
+                  <input id="nodeEndpoint" type="url" placeholder="https://your-domain.com/relay.php" required />
+                </div>
+                <div class="form-group full">
+                  <label for="nodeSecret">共享密钥 (RELAY_SECRET)</label>
+                  <div class="inline-control">
+                    <input id="nodeSecret" type="text" placeholder="填写与 relay.php 中一致的强随机密钥" required />
+                    <button type="button" class="btn btn-sm" id="genSecretBtn">随机生成</button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="nodeTimeout">超时时间（秒，1-45）</label>
+                  <input id="nodeTimeout" type="number" min="1" max="45" value="20" />
+                </div>
+                <div class="form-group checkboxes">
+                  <label class="checkbox-label">
+                    <input id="nodeEncrypt" type="checkbox" checked />
+                    启用 AES-256-GCM 载荷加密
+                  </label>
+                  <label class="checkbox-label">
+                    <input id="nodeRedirects" type="checkbox" checked />
+                    跟随 3xx 重定向
+                  </label>
+                  <label class="checkbox-label">
+                    <input id="nodeInsecure" type="checkbox" />
+                    跳过 TLS 证书校验（仅自签名测试）
+                  </label>
+                  <label class="checkbox-label">
+                    <input id="nodeEnabled" type="checkbox" checked />
+                    启用此节点（参与轮询 / 故障切换）
+                  </label>
+                </div>
+                <div class="form-actions full">
+                  <button type="button" class="btn" id="testNodeBtn">测试连通性</button>
+                  <button type="button" class="btn btn-danger" id="deleteNodeBtn">删除</button>
+                  <button type="submit" class="btn btn-primary glow-btn">保存节点</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <!-- Experimental Local HTTPS CONNECT Termination Card -->
+        <div class="glass-card spotlight-card" data-tilt-max="1.2" style="margin-top: 2px;">
+          <div class="card-header">
+            <div>
+              <div class="eyebrow small">EXPERIMENTAL · LOCAL TLS TERMINATION</div>
+              <h2>HTTPS CONNECT 终止代理（本地 CA）</h2>
+            </div>
+            <label class="switch-row">
+              <input id="connectMitmToggle" type="checkbox" />
+              <span id="connectMitmLabel">已关闭</span>
+            </label>
+          </div>
+          <div class="ca-grid">
+            <div class="ca-info-box">
+              <div class="ca-row"><span>本地 CA 状态</span><strong id="caStatusText">未生成</strong></div>
+              <div class="ca-row"><span>证书路径</span><code id="caCertPath">-</code></div>
+              <div class="ca-row"><span>SHA-256 指纹</span><code id="caFingerprint">-</code></div>
+              <div class="ca-row"><span>有效期至</span><strong id="caNotAfter">-</strong></div>
+            </div>
+            <div class="ca-actions-box">
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm btn-primary" id="ensureCaBtn">生成 / 检查 CA</button>
+                <button type="button" class="btn btn-sm" id="regenCaBtn">重新生成 CA</button>
+                <button type="button" class="btn btn-sm" id="copyCaPathBtn">复制路径</button>
+                <button type="button" class="btn btn-sm" id="copyCaInstallCmdBtn">复制信任命令</button>
+              </div>
+              <p class="ca-note">
+                本程序<strong>不会</strong>自动修改系统证书库。开启并重启本地网关后，请手动将 <code>ca.crt</code> 导入 Windows「当前用户 → 受信任的根证书颁发机构」（或使用 <code>curl --cacert</code> 测试），即可让普通 HTTPS 网页/API 通过系统代理转发至 <code>relay.php</code>。注意：WebSocket、HTTP/3 与证书固定应用仍不受无状态 PHP 支持。
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== RULES TAB ==================== -->
+      <section class="tab-panel" id="tab-rules">
+        <header class="page-header">
+          <div>
+            <h1>分流规则</h1>
+            <p class="subtitle">按顺序从上到下匹配域名 / 通配符 / CIDR，即时热更新生效</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-glass" id="addLanPresetBtn">+ 内网直连预设</button>
+          </div>
+        </header>
+
+        <!-- Rule Matcher Probe -->
+        <div class="glass-card spotlight-card" data-tilt-max="1.0">
+          <div class="request-bar" style="grid-template-columns: 1fr auto; margin-bottom: 0;">
+            <input id="ruleTestInput" type="text" placeholder="输入任意域名或 URL 测试命中，如 https://www.baidu.com 或 192.168.1.1" />
+            <button class="btn btn-glass" id="ruleTestBtn">测试命中</button>
+          </div>
+          <div class="rule-test-result" id="ruleTestResult"></div>
+        </div>
+
+        <!-- Add Rule Form -->
+        <div class="glass-card spotlight-card" data-tilt-max="1.0">
+          <div class="card-header"><h2>新增规则</h2></div>
+          <form id="ruleForm" class="rule-form-row">
+            <input id="rulePattern" type="text" placeholder="*.example.com / baidu.com / 192.168.0.0/16" required />
+            <select id="ruleAction">
+              <option value="direct">直连（不走节点）</option>
+              <option value="node">指定节点</option>
+              <option value="block">拦截 (403)</option>
+            </select>
+            <select id="ruleNodeSelect" disabled>
+              <option value="">选择目标节点...</option>
+            </select>
+            <input id="ruleNote" type="text" placeholder="备注（可选）" />
+            <button type="submit" class="btn btn-primary glow-btn">添加规则</button>
+          </form>
+        </div>
+
+        <!-- Rules Table -->
+        <div class="glass-card table-card">
+          <table class="log-table">
+            <thead>
+              <tr>
+                <th style="width:76px;">优先级</th>
+                <th style="width:62px;">启用</th>
+                <th>匹配模式</th>
+                <th style="width:110px;">动作</th>
+                <th>目标节点</th>
+                <th>备注</th>
+                <th style="width:130px;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="rulesTableBody">
+              <tr class="empty-row"><td colspan="7">暂无分流规则（默认全部流量走节点调度策略）</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="routing-banner">
+          支持格式：精确域名 <code>api.github.com</code>、通配子域 <code>*.baidu.com</code>（同时匹配主域与子域）、IP 段 <code>192.168.0.0/16</code>、关键字通配 <code>*google*</code>。HTTPS 下命中<strong>直连</strong>时采用纯 TCP 透传，不经过本地 TLS 终止与 PHP 转发。
+        </div>
+      </section>
+
+      <!-- ==================== TESTER TAB ==================== -->
+      <section class="tab-panel" id="tab-tester">
+        <header class="page-header">
+          <div>
+            <h1>请求测试器</h1>
+            <p class="subtitle">直接通过当前激活的 PHP 节点发起 HTTP / HTTPS 请求并查看耗时与原始响应</p>
+          </div>
+        </header>
+
+        <div class="glass-card spotlight-card" data-tilt-max="1.2">
+          <div class="request-bar">
+            <select id="testMethod">
+              <option>GET</option>
+              <option>POST</option>
+              <option>PUT</option>
+              <option>PATCH</option>
+              <option>DELETE</option>
+              <option>HEAD</option>
+              <option>OPTIONS</option>
+            </select>
+            <input id="testUrl" type="url" value="https://httpbin.org/get" placeholder="https://api.example.com/v1/status" />
+            <button class="btn btn-primary glow-btn" id="sendTestBtn">发送请求</button>
+          </div>
+
+          <div class="tester-inputs">
+            <div class="form-group">
+              <label for="testHeaders">请求头（JSON 对象，可选）</label>
+              <textarea id="testHeaders" rows="4" placeholder='{"Accept": "application/json"}'></textarea>
+            </div>
+            <div class="form-group">
+              <label for="testBody">请求体（可选）</label>
+              <textarea id="testBody" rows="4" placeholder="POST/PUT/PATCH 请求内容"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card spotlight-card" data-tilt-max="1.0">
+          <div class="card-header">
+            <div class="segmented" id="testerSeg">
+              <div class="seg-thumb"></div>
+              <button class="seg-btn active" data-seg="body">响应正文</button>
+              <button class="seg-btn" data-seg="headers">响应头</button>
+            </div>
+            <div class="meta-pills" id="testMetaPills"></div>
+          </div>
+          <pre class="code-box response-body" id="testRespBody">点击“发送请求”查看响应正文</pre>
+          <pre class="code-box response-body hidden" id="testRespHeaders">响应头将在此显示</pre>
+        </div>
+      </section>
+
+      <!-- ==================== LOGS TAB ==================== -->
+      <section class="tab-panel" id="tab-logs">
+        <header class="page-header">
+          <div>
+            <h1>实时转发日志</h1>
+            <p class="subtitle">记录经由本地 Go 网关转发的请求状态、耗时与错误（保留最近 200 条）</p>
+          </div>
+          <div class="header-actions">
+            <div class="segmented" id="logFilterSeg">
+              <div class="seg-thumb"></div>
+              <button class="seg-btn active" data-filter="all">全部</button>
+              <button class="seg-btn" data-filter="ok">2xx</button>
+              <button class="seg-btn" data-filter="err">错误</button>
+            </div>
+            <button class="btn" id="clearLogsBtn">清空日志</button>
+          </div>
+        </header>
+
+        <div class="glass-card table-card">
+          <table class="log-table">
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>模式</th>
+                <th>方法</th>
+                <th>节点</th>
+                <th>状态</th>
+                <th>耗时</th>
+                <th>流量 ↑/↓</th>
+                <th>目标地址 / 详情</th>
+              </tr>
+            </thead>
+            <tbody id="logsTableBody">
+              <tr class="empty-row"><td colspan="8">暂无请求日志</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+  </div>
+
+  <!-- ==================== FLOATING GLASS DOCK (Icon-Only) ==================== -->
+  <div class="dock-wrapper">
+    <nav class="glass-dock" id="glassDock" aria-label="快捷停靠栏">
+      <button class="dock-item active" data-dock-action="tab:dashboard" data-label="总览">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/></svg>
+      </button>
+      <button class="dock-item" data-dock-action="tab:nodes" data-label="节点">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M12 8v3m0 0l-5.5 5.5M12 11l5.5 5.5"/></svg>
+      </button>
+      <button class="dock-item" data-dock-action="tab:rules" data-label="分流">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>
+      </button>
+      <button class="dock-item" data-dock-action="tab:tester" data-label="测试">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+      </button>
+      <button class="dock-item" data-dock-action="tab:logs" data-label="日志">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17l6-6-6-6"/><path d="M12 19h8"/></svg>
+      </button>
+      <div class="dock-sep"></div>
+      <button class="dock-item" data-dock-action="tasks" data-label="任务">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      </button>
+      <button class="dock-item" data-dock-action="aggregate" data-label="聚合">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 12l10 5 10-5"/><path d="M2 17l10 5 10-5"/></svg>
+      </button>
+      <button class="dock-item" data-dock-action="ping" data-label="探测">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== SPATIAL EXPANSION / DETAIL OVERLAY ==================== -->
+  <div class="spatial-backdrop" id="spatialBackdrop" aria-hidden="true"></div>
+
+  <!-- Spatial Tasks Panel (4-column grid wrapping) -->
+  <div class="spatial-panel glass-panel" id="tasksOverlayPanel" role="dialog" aria-modal="true" aria-label="今日任务面板">
+    <div class="spatial-header">
+      <div>
+        <div class="eyebrow small">TODAY'S TASKS · 4-COLUMN SPATIAL GRID</div>
+        <h2>今日网关任务面板</h2>
+      </div>
+      <button class="btn btn-sm btn-glass" id="closeTasksBtn">收起 ✕</button>
+    </div>
+    <div class="spatial-task-grid" id="spatialTaskGrid"></div>
+  </div>
+
+  <!-- Click-Expand-from-Origin Detail Modal -->
+  <div class="spatial-panel detail-modal glass-panel" id="detailModal" role="dialog" aria-modal="true">
+    <div class="spatial-header">
+      <div>
+        <div class="eyebrow small" id="detailEyebrow">DETAILS</div>
+        <h2 id="detailTitle">详情视图</h2>
+      </div>
+      <button class="btn btn-sm btn-glass" id="closeDetailBtn">关闭 ✕</button>
+    </div>
+    <div class="detail-body" id="detailBody"></div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
