@@ -44,6 +44,7 @@
   };
   let heroChartMode = 'traffic';
 
+  let globalTunnel = { enabled: false, bypass: '', addr: '' };
   let caInfo = { exists: false, cert_path: '', fingerprint: '', not_after: '' };
   let latencySamples = [42, 38, 51, 36, 44, 33, 41, 29, 37, 32];
   let lastPing = null;
@@ -804,6 +805,19 @@
     $('caNotAfter').textContent = caInfo && caInfo.not_after ? caInfo.not_after : '-';
   }
 
+  function renderGlobalTunnel() {
+    const chk = $('globalTunnelToggle');
+    const sub = $('globalTunnelSub');
+    if (chk) chk.checked = !!globalTunnel.enabled;
+    if (sub) {
+      sub.textContent = globalTunnel.enabled
+        ? `运行中 · 已防环排除节点`
+        : '已关闭 · 4层防环就绪';
+      sub.classList.toggle('active', !!globalTunnel.enabled);
+      sub.title = globalTunnel.bypass ? `Bypass: ${globalTunnel.bypass}` : '';
+    }
+  }
+
   function renderSidebarAndStatus() {
     const active = getActiveProfile();
     $('sidebarNodeName').textContent = active ? active.name : '未配置节点';
@@ -825,6 +839,7 @@
     }
     $('backEncState').textContent = (active && active.encrypt ? 'AES-256-GCM' : '仅 HMAC') + (config.enable_connect_mitm ? ' + MITM' : '');
     renderCAInfo();
+    renderGlobalTunnel();
 
     const running = !!serverStatus.running;
     $('sidebarStateBadge').textContent = running ? '运行中' : '已停止';
@@ -1237,8 +1252,9 @@
     }
     try {
       serverStatus = serverStatus.running ? await api.StopServer() : await api.StartServer();
+      globalTunnel = await api.GetGlobalTunnelStatus();
       renderSidebarAndStatus();
-      showToast(serverStatus.running ? `本地网关已启动：http://${serverStatus.listen_addr}` : '本地网关已停止');
+      showToast(serverStatus.running ? `本地网关已启动：http://${serverStatus.listen_addr}` : '本地网关已停止（已自动恢复系统代理）');
     } catch (err) {
       showToast(`操作失败：${err}`);
     }
@@ -1341,6 +1357,33 @@
     $('toggleServerBtn').addEventListener('click', toggleServer);
     $('dashToggleBtn').addEventListener('click', toggleServer);
     $('dashPingBtn').addEventListener('click', pingActive);
+
+    if ($('globalTunnelToggle')) {
+      $('globalTunnelToggle').addEventListener('change', async (e) => {
+        const enable = e.target.checked;
+        const api = appApi();
+        if (!api) {
+          globalTunnel.enabled = enable;
+          renderGlobalTunnel();
+          showToast(enable ? '预览模式：已开启全局代理' : '预览模式：已关闭全局代理');
+          return;
+        }
+        if (enable && !config.enable_connect_mitm) {
+          showToast('提示：建议在「节点配置」开启 HTTPS CONNECT 终止并信任 ca.crt');
+        }
+        try {
+          globalTunnel = await api.SetGlobalTunnel(enable);
+          serverStatus = await api.GetStatus();
+          renderSidebarAndStatus();
+          showToast(enable
+            ? `全局代理已开启（已排除所有 relay.php 节点与内网防环，退出自动恢复）`
+            : '全局代理已关闭，已恢复原始系统代理设置');
+        } catch (err) {
+          e.target.checked = !enable;
+          showToast(`全局代理切换失败：${err}`);
+        }
+      });
+    }
 
     $('saveListenBtn').addEventListener('click', async () => {
       const addr = $('listenAddrInput').value.trim();
@@ -1666,6 +1709,7 @@
     if (api) {
       config = await api.GetConfig();
       caInfo = await api.GetCAInfo();
+      globalTunnel = await api.GetGlobalTunnelStatus();
       serverStatus = await api.GetStatus();
       logs = await api.GetLogs();
       const cfgPath = await api.GetConfigPath();

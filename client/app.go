@@ -106,9 +106,82 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	// Safety Layer 4: always restore original Windows system proxy on exit!
+	_ = relay.DisableSystemProxy()
 	stopCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	_ = a.server.Stop(stopCtx)
+}
+
+func (a *App) syncGlobalBypassLocked() {
+	if !relay.SystemProxyEnabled() {
+		return
+	}
+	st := a.server.Status()
+	addr := st.ListenAddr
+	if addr == "" {
+		addr = a.cfg.ListenAddr
+	}
+	_, _ = relay.EnableSystemProxy(addr, a.cfg.Profiles, a.cfg.RoutingRules)
+}
+
+// GlobalTunnelStatus reports whether OS global HTTP/HTTPS proxy takeover is active.
+type GlobalTunnelStatus struct {
+	Enabled bool   `json:"enabled"`
+	Bypass  string `json:"bypass"`
+	Addr    string `json:"addr"`
+}
+
+// GetGlobalTunnelStatus returns the live global tunnel state and anti-loop bypass list.
+func (a *App) GetGlobalTunnelStatus() GlobalTunnelStatus {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	addr := a.cfg.ListenAddr
+	if st := a.server.Status(); st.Running && st.ListenAddr != "" {
+		addr = st.ListenAddr
+	}
+	return GlobalTunnelStatus{
+		Enabled: relay.SystemProxyEnabled(),
+		Bypass:  relay.BuildProxyBypass(a.cfg.Profiles, a.cfg.RoutingRules),
+		Addr:    addr,
+	}
+}
+
+// SetGlobalTunnel safely toggles Windows global system proxy with 4-layer anti-loop protection.
+// Auto-starts the local gateway before activating the OS proxy, and restores original OS settings when turned off.
+func (a *App) SetGlobalTunnel(enabled bool) (GlobalTunnelStatus, error) {
+	if !enabled {
+		if err := relay.DisableSystemProxy(); err != nil {
+			return a.GetGlobalTunnelStatus(), err
+		}
+		return a.GetGlobalTunnelStatus(), nil
+	}
+
+	// Ensure local gateway is running BEFORE redirecting OS traffic to it (prevents chicken-and-egg deadlock).
+	if !a.server.Status().Running {
+		if _, err := a.StartServer(); err != nil {
+			return a.GetGlobalTunnelStatus(), fmt.Errorf("无法先启动本地网关，已中止开启全局代理: %w", err)
+		}
+	}
+
+	a.mu.Lock()
+	addr := a.server.Status().ListenAddr
+	if addr == "" {
+		addr = a.cfg.ListenAddr
+	}
+	profiles := append([]relay.Profile(nil), a.cfg.Profiles...)
+	rules := append([]relay.RoutingRule(nil), a.cfg.RoutingRules...)
+	a.mu.Unlock()
+
+	bypass, err := relay.EnableSystemProxy(addr, profiles, rules)
+	if err != nil {
+		return a.GetGlobalTunnelStatus(), err
+	}
+	return GlobalTunnelStatus{
+		Enabled: true,
+		Bypass:  bypass,
+		Addr:    addr,
+	}, nil
 }
 
 // GetConfigPath returns the absolute path where config.json is saved.
@@ -149,6 +222,7 @@ func (a *App) SaveProfile(p relay.Profile) (relay.AppConfig, error) {
 		return relay.AppConfig{}, err
 	}
 	_ = a.rebuildAndApplyPoolLocked()
+	a.syncGlobalBypassLocked()
 	return a.cfg, nil
 }
 
@@ -173,6 +247,7 @@ func (a *App) DeleteProfile(id string) (relay.AppConfig, error) {
 		return relay.AppConfig{}, err
 	}
 	_ = a.rebuildAndApplyPoolLocked()
+	a.syncGlobalBypassLocked()
 	return a.cfg, nil
 }
 
@@ -259,6 +334,7 @@ func (a *App) SaveRoutingRules(rules []relay.RoutingRule) (relay.AppConfig, erro
 		return relay.AppConfig{}, err
 	}
 	a.server.UpdateRules(clean)
+	a.syncGlobalBypassLocked()
 	return a.cfg, nil
 }
 
@@ -389,8 +465,9 @@ func (a *App) StartServer() (relay.ServerStatus, error) {
 	return a.server.Status(), nil
 }
 
-// StopServer stops the local HTTP gateway gracefully.
+// StopServer stops the local HTTP gateway gracefully (and restores OS system proxy if active).
 func (a *App) StopServer() (relay.ServerStatus, error) {
+	_ = relay.DisableSystemProxy()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := a.server.Stop(ctx); err != nil {

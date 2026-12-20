@@ -133,6 +133,18 @@
       </div>
 
       <div class="sidebar-footer">
+        <div class="global-tunnel-card glass-subtle">
+          <div class="gt-row">
+            <div>
+              <div class="gt-title">全局代理隧道</div>
+              <div class="gt-sub" id="globalTunnelSub">已关闭 · 4层防环就绪</div>
+            </div>
+            <label class="gt-switch" title="接管 Windows 系统 HTTP/HTTPS 代理，自动排除节点与内网，退出自动恢复">
+              <input type="checkbox" id="globalTunnelToggle" />
+              <span class="gt-slider"></span>
+            </label>
+          </div>
+        </div>
         <button class="btn btn-primary btn-block glow-btn" id="toggleServerBtn">启动本地网关</button>
         <div class="config-path" id="configPathHint" title="配置文件路径"></div>
       </div>

@@ -118,6 +118,13 @@ func NewServer(onLog func(LogEntry)) *Server {
 		speedHistory: make([]SpeedPoint, 0, maxSpeedHistory),
 		directHTTP: &http.Client{
 			Timeout: 30 * time.Second,
+			// Critical anti-loop: direct bypass requests NEVER read OS/env proxy settings.
+			Transport: &http.Transport{
+				Proxy:               nil,
+				MaxIdleConns:        32,
+				MaxIdleConnsPerHost: 16,
+				IdleConnTimeout:     60 * time.Second,
+			},
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -300,6 +307,96 @@ func (s *Server) matchTarget(target string) RuleMatch {
 	return MatchRule(rules, target)
 }
 
+// isSelfLoopHost checks whether target points to this local gateway listener itself (hard loop block).
+func (s *Server) isSelfLoopHost(target string) bool {
+	s.mu.RLock()
+	listenAddr := s.addr
+	s.mu.RUnlock()
+	if listenAddr == "" {
+		return false
+	}
+	_, lPort, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return false
+	}
+	raw := strings.TrimSpace(target)
+	if strings.Contains(raw, "://") {
+		if u, err := url.Parse(raw); err == nil {
+			tPort := u.Port()
+			if tPort == "" {
+				if strings.EqualFold(u.Scheme, "https") {
+					tPort = "443"
+				} else {
+					tPort = "80"
+				}
+			}
+			tHost := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+			if tPort == lPort && (tHost == "127.0.0.1" || tHost == "localhost" || tHost == "::1") {
+				return true
+			}
+		}
+		return false
+	}
+	tHost, tPort, err := net.SplitHostPort(raw)
+	if err != nil {
+		return false
+	}
+	tHost = strings.ToLower(strings.Trim(tHost, "[]"))
+	return tPort == lPort && (tHost == "127.0.0.1" || tHost == "localhost" || tHost == "::1")
+}
+
+func extractHostAndPort(target, defaultScheme string) (string, string) {
+	raw := strings.TrimSpace(target)
+	if raw == "" {
+		return "", ""
+	}
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return "", ""
+		}
+		port := u.Port()
+		if port == "" {
+			if strings.EqualFold(u.Scheme, "https") {
+				port = "443"
+			} else {
+				port = "80"
+			}
+		}
+		return strings.ToLower(strings.Trim(u.Hostname(), "[]")), port
+	}
+	if idx := strings.IndexByte(raw, '/'); idx >= 0 {
+		raw = raw[:idx]
+	}
+	if h, p, err := net.SplitHostPort(raw); err == nil {
+		return strings.ToLower(strings.Trim(h, "[]")), p
+	}
+	port := "80"
+	if defaultScheme == "https" {
+		port = "443"
+	}
+	return strings.ToLower(strings.Trim(raw, "[]")), port
+}
+
+// isRelayNodeHost returns true if target matches any configured relay.php node host+port (Layer 3 anti-loop).
+func (s *Server) isRelayNodeHost(target string) bool {
+	tHost, tPort := extractHostAndPort(target, "https")
+	if tHost == "" {
+		return false
+	}
+	pool := s.currentPool()
+	if pool == nil {
+		return false
+	}
+	for _, n := range pool.Stats() {
+		nHost, nPort := extractHostAndPort(n.Endpoint, "https")
+		if nHost == tHost && nPort == tPort {
+			return true
+		}
+	}
+	return false
+}
+
 // Stop gracefully shuts down the local listener and background metrics ticker.
 func (s *Server) Stop(ctx context.Context) error {
 	s.mu.Lock()
@@ -403,8 +500,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. HTTPS CONNECT handling (check routing rules first: direct passthrough / block / pinned node / pool).
+	// 2. HTTPS CONNECT handling (anti-loop guards first, then routing rules: direct / block / pinned / pool).
 	if r.Method == http.MethodConnect {
+		if s.isSelfLoopHost(r.Host) {
+			s.totalReq.Add(1)
+			s.failedReq.Add(1)
+			s.appendLog(LogEntry{
+				Time:      time.Now().Format("15:04:05"),
+				Mode:      "loop-guard",
+				Method:    r.Method,
+				TargetURL: r.Host,
+				NodeName:  "防环",
+				Status:    http.StatusLoopDetected,
+				Error:     "blocked self-loop to local gateway",
+			})
+			writeJSONError(w, http.StatusLoopDetected, "loop_detected", "Self-loop to local relay gateway blocked.")
+			return
+		}
+		if s.isRelayNodeHost(r.Host) {
+			// Anti-loop Layer 3: if a client sends relay node traffic into the proxy, bypass directly via raw TCP!
+			s.handleDirectConnectTunnel(w, r, "anti-loop:relay-node")
+			return
+		}
+
 		ruleMatch := s.matchTarget(r.Host)
 		if ruleMatch.Matched {
 			switch ruleMatch.Action {
@@ -881,7 +999,29 @@ func (s *Server) forwardHTTP(w http.ResponseWriter, r *http.Request, mode, targe
 		return
 	}
 
+	if s.isSelfLoopHost(parsed.String()) {
+		s.totalReq.Add(1)
+		s.failedReq.Add(1)
+		s.appendLog(LogEntry{
+			Time:      time.Now().Format("15:04:05"),
+			Mode:      "loop-guard",
+			Method:    r.Method,
+			TargetURL: parsed.String(),
+			NodeName:  "防环",
+			Status:    http.StatusLoopDetected,
+			Error:     "blocked self-loop to local gateway",
+		})
+		writeJSONError(w, http.StatusLoopDetected, "loop_detected", "Self-loop to local relay gateway blocked.")
+		return
+	}
+
 	ruleMatch := s.matchTarget(parsed.String())
+	if s.isRelayNodeHost(parsed.String()) {
+		// Anti-loop Layer 3: never forward a relay node's own URL through a relay node.
+		reqBody, _ := io.ReadAll(io.LimitReader(r.Body, maxLocalRequestBytes+1))
+		s.forwardDirectHTTP(w, r, parsed, reqBody)
+		return
+	}
 	if ruleMatch.Matched && ruleMatch.Action == RuleActionBlock {
 		s.totalReq.Add(1)
 		s.failedReq.Add(1)

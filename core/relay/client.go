@@ -72,6 +72,8 @@ func NewClient(profile Profile) (*Client, error) {
 		return nil, err
 	}
 	transport := &http.Transport{
+		// Critical anti-loop Layer 1: NEVER route relay.php control traffic through OS/env HTTP proxy.
+		Proxy: nil,
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: profile.InsecureSkipVerify,
 			MinVersion:         tls.VersionTLS12,

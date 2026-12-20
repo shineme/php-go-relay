@@ -555,3 +555,52 @@ func TestRoutingRulesMatchingAndExecution(t *testing.T) {
 		t.Fatalf("expected 403 for blocked rule, got %d", r3.StatusCode)
 	}
 }
+
+func TestAntiLoopAndProxyBypass(t *testing.T) {
+	profiles := []Profile{
+		{ID: "n1", Name: "Node 1", Endpoint: "https://relay-a.example.net/relay.php", Secret: "s1"},
+		{ID: "n2", Name: "Node 2", Endpoint: "https://relay-b.example.org:8443/api/relay.php", Secret: "s2"},
+	}
+	rules := []RoutingRule{
+		{ID: "d1", Pattern: "*.baidu.com", Action: RuleActionDirect, Enabled: true},
+		{ID: "d2", Pattern: "192.168.0.0/16", Action: RuleActionDirect, Enabled: true}, // CIDR skipped in Windows ProxyOverride
+		{ID: "x1", Pattern: "blocked.com", Action: RuleActionBlock, Enabled: true},
+	}
+
+	bypass := BuildProxyBypass(profiles, rules)
+	for _, must := range []string{"localhost", "127.*", "192.168.*", "relay-a.example.net", "relay-b.example.org", "*.baidu.com", "baidu.com"} {
+		if !strings.Contains(bypass, must) {
+			t.Fatalf("expected bypass list %q to contain %q", bypass, must)
+		}
+	}
+	if strings.Contains(bypass, "192.168.0.0/16") || strings.Contains(bypass, "blocked.com") {
+		t.Fatalf("bypass list should not contain CIDR or blocked rules: %q", bypass)
+	}
+
+	// Self-loop detection returns 508 Loop Detected.
+	secret := "loop-test-secret-0123456789"
+	mockRelay := newNamedMockRelay(t, secret, "node-a", false)
+	defer mockRelay.Close()
+	srv := NewServer(nil)
+	if err := srv.Start("127.0.0.1:0", Profile{ID: "a", Name: "A", Endpoint: mockRelay.URL, Secret: secret, Encrypt: true, TimeoutSec: 5}); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	defer func() { _ = srv.Stop(context.Background()) }()
+
+	addr := srv.Status().ListenAddr
+	if !srv.isSelfLoopHost(addr) || !srv.isSelfLoopHost("http://"+addr+"/__relay/health") {
+		t.Fatalf("expected isSelfLoopHost to detect %s", addr)
+	}
+	if srv.isSelfLoopHost("127.0.0.1:9999") {
+		t.Fatal("different port should not be flagged as self-loop")
+	}
+
+	r, err := http.Get("http://" + addr + "/__relay/proxy?url=http://" + addr + "/__relay/health")
+	if err != nil {
+		t.Fatalf("loop GET failed: %v", err)
+	}
+	_ = r.Body.Close()
+	if r.StatusCode != http.StatusLoopDetected {
+		t.Fatalf("expected 508 Loop Detected, got %d", r.StatusCode)
+	}
+}

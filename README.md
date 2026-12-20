@@ -78,7 +78,14 @@
   - **`block`（拦截）**：返回 `403 Forbidden`。
 - 内置 **「+ 内网直连预设」** 一键添加 `localhost` / `127.0.0.1` / RFC1918 网段。
 
-### 6. 桌面端视觉与交互设计
+### 6. 全局代理隧道（Global Tunnel）与 4 层防环保护
+针对无状态单文件 PHP（不支持 UDP:53 DNS / ICMP / 非 HTTP 裸端口），本方案采用**免驱动、免管理员权限的 Windows 系统全局 HTTP/HTTPS 代理接管**（而非需要 `wintun.dll` 驱动和 VPS 协议栈的 L3 虚拟网卡），并内置 **4 层防自循环保护**彻底杜绝死锁：
+1. **传输层强制直连**：`relay.Client` 与本地直连 `directHTTP` 的 `http.Transport` 显式设置 `Proxy: nil`，绝不读取系统代理或环境变量。
+2. **系统级 Bypass 自动排除**：开启全局代理时自动将 `localhost`、`127.*`、私网段、**全部已配置 `relay.php` 节点域名**及兼容的 `direct` 分流规则写入 Windows `ProxyOverride`。
+3. **网关层自循环拦截**：请求指向本地监听端口时直接返回 `508 Loop Detected`；若请求仍误入代理并命中任意 `relay.php` 节点（`host:port` 精确匹配），自动绕过转发直接直连。
+4. **先启后切 + 退出自动恢复**：点击开启时会先确保本地网关已运行；关闭开关、停止网关或退出程序（`OnShutdown`）时自动恢复原始 Windows `ProxyEnable` / `ProxyServer` / `ProxyOverride` 注册表值。
+
+### 7. 桌面端视觉与交互设计
 - **无边框沉浸窗口** + 自定义磨砂顶栏（拖拽、双击最大化、最小化/最大化/关闭按钮）。
 - **定制玻璃棱镜图标**：多尺寸 ICO（`256 / 128 / 64 / 48 / 32 / 24 / 16`）写入 Windows 资源 ID `#3`（匹配 Wails `winc.AppIconID`），附带 `PerMonitorV2` 高 DPI 清单。
 - **全套液态玻璃与空间动效**（零外部依赖）：
@@ -124,8 +131,10 @@ php-go-relay/
 │   │   ├── ca.go                    # 本地 ECDSA P-256 CA 与动态叶子证书缓存
 │   │   ├── pool.go                  # 单节点 / 轮询 / 故障转移 / 指定节点调度池
 │   │   ├── rules.go                 # 域名 / 通配符 / CIDR 分流规则引擎
+│   │   ├── sysproxy_windows.go      # Windows 全局代理接管 + 原始配置快照恢复 + 防环 Bypass
+│   │   ├── sysproxy_other.go        # 非 Windows 平台占位实现
 │   │   ├── server.go                # 本地网关、CONNECT 终止、直连透传与 1s 流量采样
-│   │   └── relay_test.go            # 单元与端到端集成测试（6/6）
+│   │   └── relay_test.go            # 单元与端到端集成测试（7/7）
 │   └── cmd/relay-cli/main.go        # 命令行工具入口
 ├── client/
 │   ├── go.mod                       # Wails v2 模块（replace ../core）
